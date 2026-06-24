@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Daily PnL Tracker & Capital Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primaryDark: '#293681',
+                        secondaryBlue: '#4274D9',
+                        accentLight: '#95CCDD',
+                        bgTint: '#D0E7E6',
+                        winGreen: '#10B981',
+                        lossRed: '#EF4444'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #4274D9; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #293681; }
+        .dropdown-content { display: none; }
+        .dropdown:hover .dropdown-content { display: block; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-bgTint via-white to-accentLight/30 min-h-screen font-sans text-slate-800 antialiased">
+
+    <nav class="bg-primaryDark text-white shadow-lg sticky top-0 z-50 px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-secondaryBlue p-2 rounded-lg text-white shadow-md">
+                    <i class="fa-solid fa-chart-line text-xl"></i>
+                </div>
+                <div>
+                    <span class="font-bold text-lg tracking-wider block">ALPHAFLOW</span>
+                    <span class="text-xs text-accentLight font-medium -mt-1 block">Daily PnL & Capital Analytics Dashboard</span>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                <button onclick="triggerImport()" class="bg-white/10 hover:bg-white/20 border border-white/20 text-white px-3 py-2 rounded-lg transition-all duration-200 text-sm font-semibold flex items-center space-x-1.5 shadow-sm" title="Import JSON data backup">
+                    <i class="fa-solid fa-file-import text-xs"></i>
+                    <span>Import</span>
+                </button>
+                <input type="file" id="import-file-input" class="hidden" accept=".json" onchange="handleImport(event)">
+
+                <div class="relative dropdown">
+                    <button class="bg-secondaryBlue/80 hover:bg-secondaryBlue border border-secondaryBlue/30 text-white px-3 py-2 rounded-lg transition-all duration-200 text-sm font-semibold flex items-center space-x-1.5 shadow-sm">
+                        <i class="fa-solid fa-file-export text-xs"></i>
+                        <span>Export</span>
+                        <i class="fa-solid fa-chevron-down text-[10px] ml-1"></i>
+                    </button>
+                    <div class="dropdown-content absolute right-0 mt-1 w-40 bg-white rounded-xl shadow-xl border border-slate-100 py-1 z-50 text-slate-700">
+                        <button onclick="exportJSON()" class="w-full text-left px-4 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center gap-2"><i class="fa-solid fa-code text-blue-500"></i> Export JSON</button>
+                        <button onclick="exportExcel()" class="w-full text-left px-4 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center gap-2"><i class="fa-solid fa-file-excel text-green-600"></i> Export Excel</button>
+                        <button onclick="exportPDF()" class="w-full text-left px-4 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center gap-2"><i class="fa-solid fa-file-pdf text-red-500"></i> Export PDF Report</button>
+                    </div>
+                </div>
+
+                <button onclick="clearAllData()" class="bg-lossRed/20 hover:bg-lossRed border border-lossRed/30 hover:border-lossRed text-lossRed hover:text-white px-3 py-2 rounded-lg transition-all duration-200 text-sm font-semibold flex items-center space-x-1.5 shadow-sm">
+                    <i class="fa-solid fa-trash-can text-xs"></i>
+                    <span>Reset</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main id="dashboard-content" class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all col-span-2 lg:col-span-1">
+                <div class="flex justify-between items-start">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Net Account Balance</p>
+                    <span class="p-2 rounded-lg bg-slate-50 text-slate-400 group-hover:bg-primaryDark/5 transition-colors"><i class="fa-solid fa-vault"></i></span>
+                </div>
+                <div class="mt-4">
+                    <h3 id="stat-net-balance" class="text-2xl sm:text-3xl font-black transition-all">$0.00</h3>
+                    <p id="stat-total-capital" class="text-xs font-semibold text-slate-400 mt-1">Deposits: $0.00</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+                <div class="flex justify-between items-start">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Net Profit / Loss</p>
+                    <span class="p-2 rounded-lg bg-slate-50 text-slate-400 group-hover:bg-primaryDark/5 transition-colors"><i class="fa-solid fa-wallet"></i></span>
+                </div>
+                <div class="mt-4">
+                    <h3 id="stat-net-pnl" class="text-2xl sm:text-3xl font-black transition-all">$0.00</h3>
+                    <p id="stat-net-pnl-pct" class="text-xs font-semibold text-slate-500 mt-1">0.00% return</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+                <div class="flex justify-between items-start">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Win Rate (Days)</p>
+                    <span class="p-2 rounded-lg bg-slate-50 text-slate-400 group-hover:bg-secondaryBlue/5 transition-colors"><i class="fa-solid fa-percent"></i></span>
+                </div>
+                <div class="mt-4">
+                    <h3 id="stat-win-rate" class="text-2xl sm:text-3xl font-black text-secondaryBlue">0%</h3>
+                    <div class="w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden">
+                        <div id="stat-win-rate-bar" class="bg-secondaryBlue h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+                <div class="flex justify-between items-start">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Days Logged</p>
+                    <span class="p-2 rounded-lg bg-slate-50 text-slate-400 group-hover:bg-accentLight/10 transition-colors"><i class="fa-solid fa-receipt"></i></span>
+                </div>
+                <div class="mt-4">
+                    <h3 id="stat-total-trades" class="text-2xl sm:text-3xl font-black text-primaryDark">0</h3>
+                    <p class="text-xs font-medium text-slate-400 mt-1">Daily Entries</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+                <div class="flex justify-between items-start">
+                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Outcomes</p>
+                    <span class="p-2 rounded-lg bg-slate-50 text-slate-400"><i class="fa-solid fa-scale-balanced"></i></span>
+                </div>
+                <div class="mt-4 grid grid-cols-2 gap-2 border-t border-slate-50 pt-3">
+                    <div>
+                        <span class="text-xs font-bold text-winGreen flex items-center gap-1"><i class="fa-solid fa-circle-chevron-up"></i> GREEN</span>
+                        <h4 id="stat-wins" class="text-xl font-extrabold text-slate-700 mt-0.5">0</h4>
+                    </div>
+                    <div>
+                        <span class="text-xs font-bold text-lossRed flex items-center gap-1"><i class="fa-solid fa-circle-chevron-down"></i> RED</span>
+                        <h4 id="stat-losses" class="text-xl font-extrabold text-slate-700 mt-0.5">0</h4>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 lg:col-span-4 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-primaryDark flex items-center gap-2 mb-4">
+                        <i class="fa-solid fa-money-bill-transfer text-secondaryBlue"></i> Account Funding
+                    </h2>
+                    <form id="capital-form" class="space-y-4" onsubmit="handleCapitalSubmit(event)">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Date</label>
+                                <input type="date" id="capital-date" required class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-secondaryBlue/50 focus:border-secondaryBlue transition-all">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Amount ($)</label>
+                                <input type="number" step="0.01" min="0.01" id="capital-amount" placeholder="0.00" required class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-secondaryBlue/50 focus:border-secondaryBlue transition-all">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Action Type</label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <label class="border border-slate-200 rounded-lg p-2 flex items-center justify-center gap-2 cursor-pointer hover:bg-slate-50 transition-all text-sm font-semibold text-slate-600 has-[:checked]:bg-winGreen/10 has-[:checked]:border-winGreen has-[:checked]:text-winGreen">
+                                    <input type="radio" name="capital-type" value="DEPOSIT" checked class="accent-winGreen"> Deposit
+                                </label>
+                                <label class="border border-slate-200 rounded-lg p-2 flex items-center justify-center gap-2 cursor-pointer hover:bg-slate-50 transition-all text-sm font-semibold text-slate-600 has-[:checked]:bg-lossRed/10 has-[:checked]:border-lossRed has-[:checked]:text-lossRed">
+                                    <input type="radio" name="capital-type" value="WITHDRAW" class="accent-lossRed"> Withdraw
+                                </label>
+                            </div>
+                        </div>
+                        <button type="submit" class="w-full bg-primaryDark hover:bg-slate-900 text-white font-bold py-2 px-4 rounded-lg shadow transition-all duration-200 flex items-center justify-center gap-2 text-sm">
+                            <i class="fa-solid fa-paper-plane"></i> Process Transaction
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 lg:col-span-4 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-primaryDark flex items-center gap-2 mb-4">
+                        <i class="fa-solid fa-square-plus text-secondaryBlue"></i> Log Daily PnL
+                    </h2>
+                    <form id="pnl-form" class="space-y-4" onsubmit="handlePnLSubmit(event)">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Date</label>
+                            <input type="date" id="form-date" required class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-secondaryBlue/50 focus:border-secondaryBlue transition-all">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Net PnL Amount ($)</label>
+                            <input type="number" step="0.01" id="form-pnl-amount" placeholder="e.g. 150.00 or -75.50" required class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-secondaryBlue/50 focus:border-secondaryBlue transition-all">
+                            <p class="text-[11px] text-slate-400 mt-1">Enter a positive number for profit, negative number for loss.</p>
+                        </div>
+
+                        <button type="submit" class="w-full bg-secondaryBlue hover:bg-primaryDark text-white font-bold py-2.5 px-4 rounded-lg shadow transition-all duration-200 flex items-center justify-center gap-2 text-sm">
+                            <i class="fa-solid fa-floppy-disk"></i> Save Daily PnL
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 lg:col-span-4 flex flex-col justify-between">
+                <div>
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                        <h2 class="text-base font-bold text-primaryDark flex items-center gap-2">
+                            <i class="fa-solid fa-calendar-days text-secondaryBlue"></i> Performance Calendar
+                        </h2>
+                        <div class="flex items-center space-x-2 w-full sm:w-auto justify-between">
+                            <button onclick="changeMonth(-1)" class="p-1.5 rounded-lg hover:bg-slate-100 border border-slate-200 text-slate-600 transition-colors"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+                            <span id="calendar-month-year" class="font-bold text-slate-700 min-w-[100px] text-center text-xs sm:text-sm">June 2026</span>
+                            <button onclick="changeMonth(1)" class="p-1.5 rounded-lg hover:bg-slate-100 border border-slate-200 text-slate-600 transition-colors"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-7 gap-1 text-center mb-1">
+                        <div class="text-[10px] font-bold text-slate-400 py-1">SU</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">MO</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">TU</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">WE</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">TH</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">FR</div>
+                        <div class="text-[10px] font-bold text-slate-400 py-1">SA</div>
+                    </div>
+
+                    <div id="calendar-grid" class="grid grid-cols-7 gap-1 min-h-[220px]"></div>
+                </div>
+                
+                <div id="filter-indicator" class="hidden mt-3 p-2 bg-secondaryBlue/10 border border-secondaryBlue/30 rounded-lg flex justify-between items-center text-[11px] text-secondaryBlue font-semibold">
+                    <span id="filter-indicator-text"><i class="fa-solid fa-filter mr-1"></i> Showing logs for: 2026-06-23</span>
+                    <button onclick="clearDateFilter()" class="underline hover:text-primaryDark cursor-pointer"><i class="fa-solid fa-circle-xmark"></i> Clear</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden xl:col-span-8">
+                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                    <h2 class="text-lg font-bold text-primaryDark flex items-center gap-2">
+                        <i class="fa-solid fa-clock-history text-secondaryBlue"></i> Daily PnL Log History
+                    </h2>
+                    <span id="log-count-badge" class="bg-slate-200/80 text-slate-600 text-xs font-bold px-2.5 py-1 rounded-full">0 Days Total</span>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                                <th class="py-3 px-6">Date</th>
+                                <th class="py-3 px-6 text-right">Net Return ($)</th>
+                                <th class="py-3 px-6 text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pnl-table-body" class="divide-y divide-slate-100 text-sm font-medium text-slate-700"></tbody>
+                    </table>
+                </div>
+                <div id="empty-state" class="hidden flex flex-col items-center justify-center py-12 px-4 text-center">
+                    <div class="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center text-slate-400 mb-3 text-2xl">
+                        <i class="fa-solid fa-folder-open"></i>
+                    </div>
+                    <h3 class="font-bold text-slate-700 text-base">No matching records found</h3>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden xl:col-span-4">
+                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                    <h2 class="text-lg font-bold text-primaryDark flex items-center gap-2">
+                        <i class="fa-solid fa-money-bill-1-wave text-secondaryBlue"></i> Capital Ledger
+                    </h2>
+                </div>
+                <div class="overflow-y-auto max-h-[400px] divide-y divide-slate-100" id="capital-ledger-body"></div>
+                <div id="capital-empty-state" class="hidden flex flex-col items-center justify-center py-12 px-4 text-center">
+                    <p class="text-xs text-slate-400">No funding operations recorded yet.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // State Arrays Management updated for Daily PnL tracking
+        let dailyPnL = [];
+        let transactions = [];
+        let currentYear = 2026;
+        let currentMonth = 5; 
+        let activeFilterDate = null;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const todayStr = new Date().toISOString().split('T')[0];
+            document.getElementById('form-date').value = todayStr;
+            document.getElementById('capital-date').value = todayStr;
+
+            loadDataFromStorage();
+            renderApp();
+        });
+
+        function loadDataFromStorage() {
+            const rawData = localStorage.getItem('alphaflow_daily_pnl_data');
+            if (rawData) {
+                try {
+                    const parsed = JSON.parse(rawData);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        dailyPnL = parsed.dailyPnL || [];
+                        transactions = parsed.transactions || [];
+                    }
+                } catch(e) {
+                    console.error("Corrupted state parsing, resetting layout data structures.", e);
+                    dailyPnL = [];
+                    transactions = [];
+                }
+            }
+        }
+
+        function saveDataToStorage() {
+            const dataToSave = { dailyPnL, transactions };
+            localStorage.setItem('alphaflow_daily_pnl_data', JSON.stringify(dataToSave));
+        }
+
+        function getCurrentBalance() {
+            let totalDeposits = 0;
+            let totalWithdrawals = 0;
+            transactions.forEach(tx => {
+                if (tx.type === 'DEPOSIT') totalDeposits += tx.amount;
+                else if (tx.type === 'WITHDRAW') totalWithdrawals += tx.amount;
+            });
+
+            let totalNetPnL = dailyPnL.reduce((sum, entry) => sum + entry.amount, 0);
+            return (totalDeposits - totalWithdrawals) + totalNetPnL;
+        }
+
+        // Action Submissions Handlers
+        function handlePnLSubmit(e) {
+            e.preventDefault();
+            const selectedDate = document.getElementById('form-date').value;
+            const amount = parseFloat(document.getElementById('form-pnl-amount').value);
+
+            // Overwrite if entry for the day already exists, or push new
+            const existingIndex = dailyPnL.findIndex(p => p.date === selectedDate);
+            if (existingIndex > -1) {
+                dailyPnL[existingIndex].amount = amount;
+            } else {
+                dailyPnL.push({
+                    id: 'pnl_' + Date.now() + Math.random().toString(36).substr(2, 4),
+                    date: selectedDate,
+                    amount: amount
+                });
+            }
+
+            saveDataToStorage();
+            e.target.reset();
+            document.getElementById('form-date').value = selectedDate;
+            renderApp();
+        }
+
+        function handleCapitalSubmit(e) {
+            e.preventDefault();
+            const amount = parseFloat(document.getElementById('capital-amount').value);
+            const type = document.querySelector('input[name="capital-type"]:checked').value;
+            
+            if (type === 'WITHDRAW') {
+                const currentBalance = getCurrentBalance();
+                if (currentBalance - amount < 0) {
+                    alert(`❌ Transaction Rejected: Insufficient funds. Your current available balance is $${currentBalance.toLocaleString(undefined, {minimumFractionDigits: 2})}.`);
+                    return;
+                }
+            }
+
+            const newTx = {
+                id: 'tx_' + Date.now() + Math.random().toString(36).substr(2, 4),
+                date: document.getElementById('capital-date').value,
+                amount: amount,
+                type: type
+            };
+
+            transactions.push(newTx);
+            saveDataToStorage();
+            e.target.reset();
+            document.getElementById('capital-date').value = newTx.date;
+            renderApp();
+        }
+
+        function deletePnLEntry(id) {
+            if(confirm("Are you sure you want to permanently delete this daily PnL log entry?")) {
+                dailyPnL = dailyPnL.filter(p => p.id !== id);
+                saveDataToStorage();
+                renderApp();
+            }
+        }
+
+        function deleteTransaction(id) {
+            const txToDelete = transactions.find(t => t.id === id);
+            if (txToDelete && txToDelete.type === 'DEPOSIT') {
+                const currentBalance = getCurrentBalance();
+                if (currentBalance - txToDelete.amount < 0) {
+                    alert("❌ Cannot delete this deposit as it would drop your account balance below $0.");
+                    return;
+                }
+            }
+
+            if(confirm("Are you sure you want to delete this capital adjustment transaction?")) {
+                transactions = transactions.filter(t => t.id !== id);
+                saveDataToStorage();
+                renderApp();
+            }
+        }
+
+        function clearAllData() {
+            if(confirm("⚠️ CRITICAL WARNING: This action will completely wipe all tracking databases. Do you wish to continue?")) {
+                dailyPnL = [];
+                transactions = [];
+                activeFilterDate = null;
+                saveDataToStorage();
+                renderApp();
+            }
+        }
+
+        // Portability Handlers: Export Pipelines
+        function exportJSON() {
+            if (dailyPnL.length === 0 && transactions.length === 0) {
+                alert("There are no records logs to export.");
+                return;
+            }
+            const structuredData = { dailyPnL, transactions };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(structuredData, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `alphaflow_pnl_backup_${new Date().toISOString().split('T')[0]}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function exportExcel() {
+            if (dailyPnL.length === 0 && transactions.length === 0) {
+                alert("No records array payload matches found to generate spreadsheets sheets.");
+                return;
+            }
+            const wb = XLSX.utils.book_new();
+            
+            const formattedPnL = dailyPnL.map(p => ({
+                "Date": p.date, "Net PnL ($)": p.amount
+            }));
+            const wsPnL = XLSX.utils.json_to_sheet(formattedPnL);
+            XLSX.utils.book_append_sheet(wb, wsPnL, "Daily PnL History");
+
+            const formattedTx = transactions.map(tx => ({
+                "Date": tx.date, "Type": tx.type, "Amount ($)": tx.amount
+            }));
+            const wsTx = XLSX.utils.json_to_sheet(formattedTx);
+            XLSX.utils.book_append_sheet(wb, wsTx, "Capital Adjustments");
+
+            XLSX.writeFile(wb, `alphaflow_analytics_report_${new Date().toISOString().split('T')[0]}.xlsx`);
+        }
+
+        function exportPDF() {
+            const targetElement = document.getElementById('dashboard-content');
+            const optionsSettings = {
+                margin: [0.3, 0.3],
+                filename: `alphaflow_financial_statement_${new Date().toISOString().split('T')[0]}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'in', format: 'letter', orientation: 'landscape' }
+            };
+            html2pdf().set(optionsSettings).from(targetElement).save();
+        }
+
+        // Portability Handlers: Cross-Device Import Pipelines
+        function triggerImport() {
+            document.getElementById('import-file-input').click();
+        }
+
+        function handleImport(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                try {
+                    const importedData = JSON.parse(evt.target.result);
+                    
+                    if (importedData && typeof importedData === 'object' && !Array.isArray(importedData)) {
+                        dailyPnL = importedData.dailyPnL || [];
+                        transactions = importedData.transactions || [];
+                    } else {
+                        throw new Error("Invalid structure formats mapping layout profiles matches.");
+                    }
+
+                    saveDataToStorage();
+                    renderApp();
+                    alert("Application state fully synchronized across devices successfully!");
+                } catch (error) {
+                    alert("Import failure. Please ensure file formatting matches standard unmodified JSON configurations layouts rules template structures containing dailyPnL and transactions keys.");
+                }
+                e.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // Calendar Filters View Modifiers
+        function setDateFilter(dateString) { activeFilterDate = dateString; renderApp(); }
+        function clearDateFilter() { activeFilterDate = null; renderApp(); }
+        function changeMonth(direction) {
+            currentMonth += direction;
+            if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+            else if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+            renderCalendar();
+        }
+
+        // Interface Compilers Rendering Engines
+        function renderApp() {
+            dailyPnL.sort((a, b) => new Date(b.date) - new Date(a.date));
+            transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            renderStats();
+            renderCalendar();
+            renderPnLHistoryLog();
+            renderCapitalLedger();
+        }
+
+        function renderStats() {
+            let totalNetPnL = 0;
+            let wins = 0;
+            let losses = 0;
+            
+            dailyPnL.forEach(entry => {
+                totalNetPnL += entry.amount;
+                if (entry.amount > 0) wins++;
+                else if (entry.amount < 0) losses++;
+            });
+
+            let totalDeposits = 0;
+            let totalWithdrawals = 0;
+            transactions.forEach(tx => {
+                if (tx.type === 'DEPOSIT') totalDeposits += tx.amount;
+                else if (tx.type === 'WITHDRAW') totalWithdrawals += tx.amount;
+            });
+
+            const netCapitalInput = totalDeposits - totalWithdrawals;
+            const netAccountBalance = netCapitalInput + totalNetPnL;
+
+            const totalDays = dailyPnL.length;
+            const winRate = totalDays > 0 ? Math.round((wins / totalDays) * 100) : 0;
+            const netPctReturn = netCapitalInput > 0 ? (totalNetPnL / netCapitalInput) * 100 : 0;
+
+            document.getElementById('stat-total-capital').innerText = `Net Deposits: $${netCapitalInput.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+            const balEl = document.getElementById('stat-net-balance');
+            balEl.innerText = (netAccountBalance >= 0 ? '$' : '-$') + Math.abs(netAccountBalance).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            balEl.className = netAccountBalance >= 0 ? "text-2xl sm:text-3xl font-black text-slate-800" : "text-2xl sm:text-3xl font-black text-lossRed";
+
+            const pnlEl = document.getElementById('stat-net-pnl');
+            const pnlPctEl = document.getElementById('stat-net-pnl-pct');
+            pnlEl.innerText = (totalNetPnL >= 0 ? '$' : '-$') + Math.abs(totalNetPnL).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            
+            if(totalNetPnL > 0) {
+                pnlEl.className = "text-2xl sm:text-3xl font-black text-winGreen";
+                pnlPctEl.className = "text-xs font-semibold text-winGreen mt-1";
+                pnlPctEl.innerText = `+${netPctReturn.toFixed(2)}% vs net deposits`;
+            } else if (totalNetPnL < 0) {
+                pnlEl.className = "text-2xl sm:text-3xl font-black text-lossRed";
+                pnlPctEl.className = "text-xs font-semibold text-lossRed mt-1";
+                pnlPctEl.innerText = `${netPctReturn.toFixed(2)}% vs net deposits`;
+            } else {
+                pnlEl.className = "text-2xl sm:text-3xl font-black text-slate-700";
+                pnlPctEl.className = "text-xs font-semibold text-slate-400 mt-1";
+                pnlPctEl.innerText = `0.00% return`;
+            }
+
+            document.getElementById('stat-win-rate').innerText = `${winRate}%`;
+            document.getElementById('stat-win-rate-bar').style.width = `${winRate}%`;
+            document.getElementById('stat-total-trades').innerText = totalDays;
+            document.getElementById('stat-wins').innerText = wins;
+            document.getElementById('stat-losses').innerText = losses;
+        }
+
+        function renderCalendar() {
+            const monthsNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            document.getElementById('calendar-month-year').innerText = `${monthsNames[currentMonth]} ${currentYear}`;
+            const gridContainer = document.getElementById('calendar-grid');
+            gridContainer.innerHTML = ''; 
+
+            const firstDayIndex = new Date(currentYear, currentMonth, 1).getDay();
+            const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            const prevMonthDaysTotal = new Date(currentYear, currentMonth, 0).getDate();
+
+            const dayAggregationMap = {};
+            dailyPnL.forEach(p => {
+                dayAggregationMap[p.date] = (dayAggregationMap[p.date] || 0) + p.amount;
+            });
+
+            for(let x = firstDayIndex; x > 0; x--) {
+                const dayNum = prevMonthDaysTotal - x + 1;
+                const dummyCell = document.createElement('div');
+                dummyCell.className = "bg-slate-50/40 border border-dashed border-slate-100 rounded-lg p-1 opacity-20 text-slate-400 flex flex-col justify-between text-[9px] min-h-[40px] pointer-events-none select-none";
+                dummyCell.innerHTML = `<span>${dayNum}</span>`;
+                gridContainer.appendChild(dummyCell);
+            }
+
+            for(let day = 1; day <= totalDaysInMonth; day++) {
+                const dayString = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dailyNetProfitSum = dayAggregationMap[dayString];
+                const cell = document.createElement('div');
+                let cellColorStyleClass = "bg-slate-50 border-slate-200/60 hover:border-secondaryBlue hover:bg-slate-100/80 text-slate-700";
+                let badgePnLMarkup = "";
+
+                if(dailyNetProfitSum !== undefined) {
+                    if (dailyNetProfitSum > 0) {
+                        cellColorStyleClass = "bg-winGreen/10 border-winGreen/30 hover:bg-winGreen/20 text-winGreen font-semibold";
+                        badgePnLMarkup = `<span class="text-[8px] block truncate font-black mt-0.5">+$${Math.abs(dailyNetProfitSum).toFixed(0)}</span>`;
+                    } else if (dailyNetProfitSum < 0) {
+                        cellColorStyleClass = "bg-lossRed/10 border-lossRed/30 hover:bg-lossRed/20 text-lossRed font-semibold";
+                        badgePnLMarkup = `<span class="text-[8px] block truncate font-black mt-0.5">-$${Math.abs(dailyNetProfitSum).toFixed(0)}</span>`;
+                    } else {
+                        cellColorStyleClass = "bg-slate-100 border-slate-300 text-slate-500 font-semibold";
+                        badgePnLMarkup = `<span class="text-[8px] block truncate text-slate-400 font-medium mt-0.5">$0</span>`;
+                    }
+                }
+
+                if (activeFilterDate === dayString) cellColorStyleClass += " ring-2 ring-secondaryBlue border-secondaryBlue shadow-sm";
+
+                cell.className = `border rounded-lg p-1 flex flex-col justify-between text-[11px] min-h-[42px] cursor-pointer transition-all select-none duration-150 ${cellColorStyleClass}`;
+                cell.setAttribute('onclick', `setDateFilter('${dayString}')`);
+                cell.innerHTML = `
+                    <div class="flex justify-between items-center w-full">
+                        <span class="font-bold text-[10px]">${day}</span>
+                        ${activeFilterDate === dayString ? '<i class="fa-solid fa-filter text-[7px] text-secondaryBlue"></i>' : ''}
+                    </div>
+                    ${badgePnLMarkup}
+                `;
+                gridContainer.appendChild(cell);
+            }
+        }
+
+        function renderPnLHistoryLog() {
+            const tableBody = document.getElementById('pnl-table-body');
+            const emptyState = document.getElementById('empty-state');
+            const filterIndicator = document.getElementById('filter-indicator');
+            const filterIndicatorText = document.getElementById('filter-indicator-text');
+            const countBadge = document.getElementById('log-count-badge');
+
+            tableBody.innerHTML = '';
+
+            if (activeFilterDate) {
+                filterIndicatorText.innerHTML = `<i class="fa-solid fa-filter mr-1"></i> Filter: Logged on <b>${activeFilterDate}</b>`;
+                filterIndicator.classList.remove('hidden');
+            } else {
+                filterIndicator.classList.add('hidden');
+            }
+
+            const displayedLogs = activeFilterDate ? dailyPnL.filter(p => p.date === activeFilterDate) : dailyPnL;
+            countBadge.innerText = `${displayedLogs.length} Day${displayedLogs.length === 1 ? '' : 's'} Shown`;
+
+            if(displayedLogs.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            } else {
+                emptyState.classList.add('hidden');
+            }
+
+            displayedLogs.forEach(entry => {
+                const isWin = entry.amount >= 0;
+                const pnlColorClass = isWin ? 'text-winGreen' : 'text-lossRed';
+                const formattedPnLStr = `${isWin ? '+$' : '-$'}${Math.abs(entry.amount).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50/80 transition-colors duration-150 group";
+                row.innerHTML = `
+                    <td class="py-3.5 px-6 font-semibold whitespace-nowrap text-slate-600 text-sm">${entry.date}</td>
+                    <td class="py-3.5 px-6 text-right whitespace-nowrap font-mono">
+                        <span class="font-bold text-base ${pnlColorClass}">${formattedPnLStr}</span>
+                    </td>
+                    <td class="py-3.5 px-6 text-center">
+                        <button onclick="deletePnLEntry('${entry.id}')" class="text-slate-300 hover:text-lossRed p-1.5 rounded-lg hover:bg-lossRed/5 transition-all opacity-0 group-hover:opacity-100 focus:opacity-100">
+                            <i class="fa-solid fa-trash-can text-sm"></i>
+                        </button>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+        }
+
+        function renderCapitalLedger() {
+            const container = document.getElementById('capital-ledger-body');
+            const emptyState = document.getElementById('capital-empty-state');
+            container.innerHTML = '';
+
+            if (transactions.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            } else {
+                emptyState.classList.add('hidden');
+            }
+
+            transactions.forEach(tx => {
+                const isDeposit = tx.type === 'DEPOSIT';
+                const badgeClass = isDeposit ? 'bg-winGreen/10 text-winGreen' : 'bg-lossRed/10 text-lossRed';
+                
+                const card = document.createElement('div');
+                card.className = "p-3 flex items-center justify-between text-xs group hover:bg-slate-50/60 transition-all";
+                card.innerHTML = `
+                    <div class="flex items-center space-x-3">
+                        <span class="px-2 py-1 text-[10px] font-bold rounded tracking-wide uppercase ${badgeClass}">${tx.type}</span>
+                        <div>
+                            <span class="block text-slate-400 font-mono text-[10px]">${tx.date}</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-bold text-sm text-slate-800">$${tx.amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+                        <button onclick="deleteTransaction('${tx.id}')" class="text-slate-300 hover:text-lossRed transition-colors p-1 opacity-0 group-hover:opacity-100">
+                            <i class="fa-solid fa-xmark text-sm"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+    </script>
+</body>
+</html>
